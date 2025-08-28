@@ -1,0 +1,294 @@
+<script type="text/javascript">
+        var gk_isXlsx = false;
+        var gk_xlsxFileLookup = {};
+        var gk_fileData = {};
+        function filledCell(cell) {
+          return cell !== '' && cell != null;
+        }
+        function loadFileData(filename) {
+        if (gk_isXlsx && gk_xlsxFileLookup[filename]) {
+            try {
+                var workbook = XLSX.read(gk_fileData[filename], { type: 'base64' });
+                var firstSheetName = workbook.SheetNames[0];
+                var worksheet = workbook.Sheets[firstSheetName];
+
+                // Convert sheet to JSON to filter blank rows
+                var jsonData = XLSX.utils.sheet_to_json(worksheet, { header: 1, blankrows: false, defval: '' });
+                // Filter out blank rows (rows where all cells are empty, null, or undefined)
+                var filteredData = jsonData.filter(row => row.some(filledCell));
+
+                // Heuristic to find the header row by ignoring rows with fewer filled cells than the next row
+                var headerRowIndex = filteredData.findIndex((row, index) =>
+                  row.filter(filledCell).length >= filteredData[index + 1]?.filter(filledCell).length
+                );
+                // Fallback
+                if (headerRowIndex === -1 || headerRowIndex > 25) {
+                  headerRowIndex = 0;
+                }
+
+                // Convert filtered JSON back to CSV
+                var csv = XLSX.utils.aoa_to_sheet(filteredData.slice(headerRowIndex)); // Create a new sheet from filtered array of arrays
+                csv = XLSX.utils.sheet_to_csv(csv, { header: 1 });
+                return csv;
+            } catch (e) {
+                console.error(e);
+                return "";
+            }
+        }
+        return gk_fileData[filename] || "";
+        }
+        </script><!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Crucigrama Interactivo</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            text-align: center;
+            background-color: #f4f4f4;
+            margin: 20px;
+        }
+        .crossword-container {
+            display: inline-block;
+            margin: 20px;
+        }
+        .crossword-grid {
+            display: grid;
+            grid-template-columns: repeat(15, 40px);
+            gap: 2px;
+            background-color: #000;
+            padding: 2px;
+        }
+        .cell {
+            width: 40px;
+            height: 40px;
+            background-color: #fff;
+            border: 1px solid #000;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 16px;
+            font-weight: bold;
+            text-transform: uppercase;
+            position: relative;
+        }
+        .cell.black {
+            background-color: #000;
+        }
+        .cell-number {
+            position: absolute;
+            top: 2px;
+            left: 2px;
+            font-size: 10px;
+            font-weight: normal;
+        }
+        .cell input {
+            width: 100%;
+            height: 100%;
+            border: none;
+            text-align: center;
+            font-size: 16px;
+            text-transform: uppercase;
+            outline: none;
+            background-color: transparent;
+        }
+        .cell.correct {
+            background-color: #d4edda !important;
+        }
+        .cell.incorrect {
+            background-color: #f8d7da !important;
+        }
+        .clues {
+            margin-top: 20px;
+            text-align: left;
+            max-width: 600px;
+            margin-left: auto;
+            margin-right: auto;
+        }
+        .clues h2 {
+            font-size: 18px;
+            margin-bottom: 10px;
+        }
+        .clues ul {
+            list-style: none;
+            padding: 0;
+        }
+        .clues li {
+            margin-bottom: 5px;
+        }
+        button {
+            margin-top: 20px;
+            padding: 10px 20px;
+            font-size: 16px;
+            background-color: #007bff;
+            color: #fff;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+        }
+        button:hover {
+            background-color: #0056b3;
+        }
+        #result {
+            margin-top: 20px;
+            font-size: 16px;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+    <h1>Crucigrama Interactivo</h1>
+    <div class="crossword-container">
+        <div class="crossword-grid" id="crossword"></div>
+    </div>
+    <button onclick="checkAnswers()">Revisar Respuestas</button>
+    <div id="result"></div>
+    <div class="clues">
+        <h2>Pistas Horizontales</h2>
+        <ul>
+            <li>2. Persona que otorga el mandato (8 letras)</li>
+            <li>4. Acción de actuar en nombre de otro (13 letras)</li>
+            <li>6. Acto de dejar de aceptar un mandato (8 letras)</li>
+        </ul>
+        <h2>Pistas Verticales</h2>
+        <ul>
+            <li>1. Contrato por el cual una persona confía la gestión de un asunto a otra (6 letras)</li>
+            <li>3. Persona que recibe y ejecuta el mandato (10 letras)</li>
+            <li>5. Acto de anular o cancelar un mandato (10 letras)</li>
+        </ul>
+    </div>
+
+    <script>
+        const gridSize = 15;
+        const correctGrid = Array(gridSize).fill().map(() => Array(gridSize).fill(' '));
+        const numbers = {};
+
+        // Definir palabras y posiciones
+        const words = [
+            { word: "MANDATO", direction: "vertical", row: 0, col: 6, clue: "1v" },
+            { word: "MANDANTE", direction: "horizontal", row: 2, col: 1, clue: "2h" },
+            { word: "MANDATARIO", direction: "vertical", row: 0, col: 8, clue: "3v" },
+            { word: "REPRESENTACION", direction: "horizontal", row: 6, col: 0, clue: "4h" },
+            { word: "REVOCACION", direction: "vertical", row: 2, col: 4, clue: "5v" },
+            { word: "RENUNCIA", direction: "horizontal", row: 8, col: 4, clue: "6h" }
+        ];
+
+        // Llenar la cuadrícula correcta y asignar números
+        words.forEach(({ word, direction, row, col, clue }) => {
+            for (let i = 0; i < word.length; i++) {
+                const r = direction === "horizontal" ? row : row + i;
+                const c = direction === "horizontal" ? col + i : col;
+                correctGrid[r][c] = word[i];
+                if (i === 0) {
+                    numbers[`${r},${c}`] = clue.substring(0, clue.length - 1);
+                }
+            }
+        });
+
+        // Generar la cuadrícula en HTML
+        const crossword = document.getElementById("crossword");
+        for (let i = 0; i < gridSize; i++) {
+            for (let j = 0; j < gridSize; j++) {
+                const cell = document.createElement("div");
+                cell.className = "cell";
+                if (correctGrid[i][j] === ' ') {
+                    cell.className += " black";
+                } else {
+                    const input = document.createElement("input");
+                    input.maxLength = 1;
+                    input.dataset.row = i;
+                    input.dataset.col = j;
+                    input.addEventListener("input", (e) => {
+                        e.target.value = e.target.value.toUpperCase();
+                        if (e.target.value.length === 1) {
+                            moveToNextCell(e.target);
+                        }
+                    });
+                    cell.appendChild(input);
+                    const cellPos = `${i},${j}`;
+                    if (numbers[cellPos]) {
+                        const number = document.createElement("span");
+                        number.className = "cell-number";
+                        number.textContent = numbers[cellPos];
+                        cell.appendChild(number);
+                    }
+                }
+                crossword.appendChild(cell);
+            }
+        }
+
+        // Mover al siguiente campo al escribir
+        function moveToNextCell(currentInput) {
+            const row = parseInt(currentInput.dataset.row);
+            const col = parseInt(currentInput.dataset.col);
+            let nextCell = null;
+            for (let j = col + 1; j < gridSize; j++) {
+                if (correctGrid[row][j] !== ' ') {
+                    nextCell = document.querySelector(`input[data-row="${row}"][data-col="${j}"]`);
+                    break;
+                }
+            }
+            if (!nextCell) {
+                for (let i = row + 1; i < gridSize; i++) {
+                    for (let j = 0; j < gridSize; j++) {
+                        if (correctGrid[i][j] !== ' ') {
+                            nextCell = document.querySelector(`input[data-row="${i}"][data-col="${j}"]`);
+                            break;
+                        }
+                    }
+                    if (nextCell) break;
+                }
+            }
+            if (nextCell) nextCell.focus();
+        }
+
+        // Revisar respuestas
+        function checkAnswers() {
+            const inputs = document.querySelectorAll(".cell input");
+            let allCorrect = true;
+            let allFilled = true;
+            const resultDiv = document.getElementById("result");
+            resultDiv.textContent = "";
+
+            // Resetear estilos
+            inputs.forEach(input => {
+                const cell = input.parentElement;
+                cell.classList.remove("correct", "incorrect");
+                cell.style.backgroundColor = "#fff";
+            });
+
+            // Verificar cada celda
+            inputs.forEach(input => {
+                const row = parseInt(input.dataset.row);
+                const col = parseInt(input.dataset.col);
+                const cell = input.parentElement;
+                const userInput = input.value.toUpperCase();
+
+                if (userInput === "") {
+                    allFilled = false;
+                    cell.style.backgroundColor = "#fff";
+                } else if (userInput === correctGrid[row][col]) {
+                    cell.classList.add("correct");
+                } else {
+                    cell.classList.add("incorrect");
+                    allCorrect = false;
+                }
+            });
+
+            // Mostrar mensaje de resultado
+            if (!allFilled) {
+                resultDiv.textContent = "Por favor, completa todas las casillas.";
+                resultDiv.style.color = "#dc3545";
+            } else if (allCorrect) {
+                resultDiv.textContent = "¡Todas las respuestas son correctas!";
+                resultDiv.style.color = "#28a745";
+            } else {
+                resultDiv.textContent = "Algunas respuestas son incorrectas. Revisa las casillas en rojo.";
+                resultDiv.style.color = "#dc3545";
+            }
+        }
+    </script>
+</body>
+</html>
